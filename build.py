@@ -3,16 +3,17 @@ import argparse
 from hashlib import md5, sha256
 from pathlib import Path
 import struct
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 ZIP = Path.home() / "Downloads/CyberPower_RMCARD205-305_v1.6.0.zip"
 DATA = "cpsrm2scdata_160.bin"
 FW = "cpsrm2scfw_160.bin"
 OUTPUT = Path(__file__).resolve().with_name(DATA)
-DIGESTS = {
-    DATA: "d0615983ce75d08d04eb63c56e7d6bcb6f0d32f6ca5d5f021d59277e612b679e",
-    FW: "2fbd64fc48d5ff09fe25efd9f8d6ae8ba6466c8d6d73f37d99d084798afeb29d",
+ORIGINALS = {
+    DATA: (1_714_071, "d0615983ce75d08d04eb63c56e7d6bcb6f0d32f6ca5d5f021d59277e612b679e"),
+    FW: (1_782_045, "2fbd64fc48d5ff09fe25efd9f8d6ae8ba6466c8d6d73f37d99d084798afeb29d"),
 }
+PATCHED_SHA256 = "b37f5c0377e713154b46a1e9178d04133d1ebb3cdbe7b8207fd4d3a9ef288d9f"
 HASH, PAYLOAD = 0x596, 0x5A6
 XOR = bytes(i ^ 1 for i in range(256))
 FLASH = 0x08004000
@@ -47,8 +48,12 @@ def validate(raw, kind):
 
 
 def original(archive, name):
-    raw = archive.read("cpsrm2scfw_160/" + name)
-    check(sha256(raw).hexdigest() == DIGESTS[name], "unknown input: " + name)
+    path = "cpsrm2scfw_160/" + name
+    size, digest = ORIGINALS[name]
+    check(archive.namelist().count(path) == 1, "expected exactly one " + path)
+    check(archive.getinfo(path).file_size == size, "wrong size: " + name)
+    raw = archive.read(path)
+    check(sha256(raw).hexdigest() == digest, "unknown input: " + name)
     validate(raw, 2 if name == DATA else 1)
     return raw
 
@@ -91,22 +96,30 @@ def repair(raw, fw):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("zip", nargs="?", default=ZIP, type=Path)
-    parser.add_argument("--build", action="store_true", help="create if absent")
+    parser.add_argument("zip", nargs="?", default=ZIP, type=Path,
+                        help="official ZIP (default: ~/Downloads/" + ZIP.name + ")")
+    parser.add_argument("--build", action="store_true",
+                        help="create the data image next to this script if absent; always verify")
     args = parser.parse_args()
-    with ZipFile(args.zip) as archive:
+    with ZipFile(str(args.zip)) as archive:
         data = original(archive, DATA)
         fw = original(archive, FW)
     expected = repair(data, fw)
+    check(sha256(expected).hexdigest() == PATCHED_SHA256, "unexpected rebuild SHA-256")
     if args.build and not OUTPUT.exists():
         with OUTPUT.open("xb") as stream:
             stream.write(expected)
-    actual = OUTPUT.read_bytes()
+    check(OUTPUT.is_file(), f"missing {OUTPUT.name} next to build.py; use --build first")
+    with OUTPUT.open("rb") as stream:
+        actual = stream.read(len(expected) + 1)
     check(actual == expected, "output differs from the exact rebuild")
-    print(f"OK {len(actual)} bytes; changed={sum(x != y for x,y in zip(data, actual))}")
+    print(f"OK {len(actual)} bytes; changed={sum(x != y for x, y in zip(data, actual))}")
     print(f"sum={sum(actual):#x} header={actual[:8].hex()} md5={actual[HASH:PAYLOAD].hex()}")
     print(f"sha256={sha256(actual).hexdigest()}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, BadZipFile, ValueError, RuntimeError) as error:
+        raise SystemExit(f"error: {error}") from error

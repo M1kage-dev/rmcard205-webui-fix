@@ -1,0 +1,7 @@
+# Keep vendor archives, extracted firmware and local builds out of Git.
+*.zip
+*.bin
+cpsrm2scfw_160/
+
+__pycache__/
+.DS_Store

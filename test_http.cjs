@@ -4,6 +4,16 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { Duplex } = require('node:stream');
 
+function header(eol, cache) {
+  return Buffer.from([
+    'HTTP/1.1 200 OK', 'Content-Type: text/javascript', 'Cache-Control: ' + cache, '', ''
+  ].join(eol));
+}
+
+const control = header('\r\n', 'Public,max-age=3600');
+const broken = header('\n', 'Public,max-age=3600');
+const fixed = header('\r\n', 'public,no-cache');
+
 function readImage(file) {
   const data = fs.readFileSync(file);
   for (let i = 0x5a6; i < data.length; i++) data[i] ^= 1;
@@ -17,7 +27,7 @@ function parse(input) {
       write(_, encoding, done) { done(); }
     });
     // No socket, DNS, or HTTP server. Discard the outbound request bytes.
-    http.get({ createConnection: () => memory }, res => {
+    http.get({ createConnection: () => memory, insecureHTTPParser: false }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('error', reject);
@@ -29,6 +39,9 @@ function parse(input) {
 }
 
 async function main() {
+  if (!process.argv[2] || process.argv.length > 4) {
+    throw new Error('Usage: node test_http.cjs ORIGINAL.bin [PATCHED.bin]');
+  }
   const original = readImage(process.argv[2]);
   const candidate = readImage(process.argv[3] || 'cpsrm2scdata_160.bin');
   assert.equal(candidate.length, original.length);
@@ -39,12 +52,18 @@ async function main() {
     assert.equal(original.indexOf(0, start), end);
     assert.equal(candidate.indexOf(0, start), end);
     const stock = original.subarray(start, end);
-    const sep = Buffer.from(i < 2 ? '\r\n\r\n' : '\n\n');
-    assert.ok(stock.includes(sep));
-    const body = stock.subarray(stock.indexOf(sep) + sep.length);
+    const patched = candidate.subarray(start, end);
+    const before = i < 2 ? control : broken;
+    const after = i < 2 ? control : fixed;
+    assert.ok(stock.subarray(0, before.length).equals(before), name + ': unexpected original header');
+    assert.ok(patched.subarray(0, after.length).equals(after), name + ': unexpected patched header');
+    const body = stock.subarray(before.length);
     const baseline = await parse(stock).then(r => r.status, e => e.code);
     try {
-      const parsed = await parse(candidate.subarray(start, end));
+      if (i < 2) assert.equal(baseline, 200);
+      else assert.ok(['HPE_CR_EXPECTED', 'HPE_INVALID_HEADER_TOKEN'].includes(baseline),
+        'expected the strict parser to reject LF headers');
+      const parsed = await parse(patched);
       assert.equal(parsed.status, 200);
       assert.equal(parsed.type, 'text/javascript');
       assert.ok(body.equals(parsed.body), 'JS differs from original');
