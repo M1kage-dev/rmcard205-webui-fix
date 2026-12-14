@@ -9,7 +9,9 @@
 This offline patch fixes the HTTP headers of three scripts the login page needs.
 
 **Tested on one RMCARD205(RU).** The package covers RMCARD205/305, but the
-RMCARD305 has not been tested here. This patch does **not** fix HTTPS/TLS.
+RMCARD305 has not been tested here. The patch changes only HTTP response
+headers and does not touch HTTPS/TLS; on the tested card HTTPS worked after it
+was enabled in **System → Web service**.
 
 [Build](#usage) · [Verify](#verification) · [Install](#install-on-the-card) · [Roll back](#rollback)
 
@@ -125,8 +127,11 @@ the identically named data image beside `build.py`.
 ### Limitations
 
 The patch targets only the two exact input images. On the tested card, all
-three scripts returned 200 after installation. The separate TLS handshake
-failure on port 443 remained. The offline checks do not test the card or login.
+three scripts returned 200 after installation. The patch does not touch
+HTTPS/TLS settings or certificates: if HTTPS does not connect after the update,
+check **System → Web service** (Enable HTTPS; the default certificate can be
+renewed there, with the SAN IP field set to the card's address). The offline
+checks do not test the card or login.
 
 ### Disclaimer
 
@@ -147,7 +152,9 @@ remain with their respective owners.
 Офлайн-патч исправляет HTTP-заголовки трёх скриптов, без которых не работает вход.
 
 **Проверено на одной RMCARD205(RU).** Архив предназначен для RMCARD205/305,
-но на RMCARD305 патч не проверяли. Патч **не исправляет HTTPS/TLS**.
+но на RMCARD305 патч не проверяли. Патч меняет только HTTP-заголовки ответов
+и не трогает HTTPS/TLS; на проверенной карте HTTPS заработал после включения
+в **Система → Веб-сервис**.
 
 [Сборка](#применение) · [Проверка](#проверка) · [Установка](#установка-на-карту) · [Откат](#откат)
 
@@ -266,9 +273,11 @@ crypto HPE_CR_EXPECTED => 200, identical body: 1949
 ### Ограничения
 
 Патч рассчитан только на два образа с указанными в скрипте хешами. После
-установки проверенная карта отдавала все три скрипта с кодом 200. Отдельная
-проблема с установкой TLS-соединения на порту 443 осталась. Офлайн-тесты
-не проверяют работу карты или вход в веб-интерфейс.
+установки проверенная карта отдавала все три скрипта с кодом 200. Патч не
+меняет настройки и сертификаты HTTPS/TLS: если после обновления HTTPS не
+подключается, проверьте **Система → Веб-сервис** (включить HTTPS; там же можно
+перевыпустить сертификат по умолчанию, указав SAN IP с адресом карты).
+Офлайн-тесты не проверяют работу карты или вход в веб-интерфейс.
 
 ### Дисклеймер
 
